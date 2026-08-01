@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AeroPulse | Real-Time Global AQI & Autonomous Multi-Agent Dashboard</title>
+  <meta name="description" content="SIH Advanced AeroPulse Air Quality Index Dashboard with Exact GPS Geolocation, Reverse Geocoding, 4-Agent AI Engine, and n8n Workflow Automation.">
+  
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Leaflet Dark Map CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Supabase JS Client CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="aurora-bg">
+
+  <!-- Header / Navigation -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="logo" onclick="window.location.reload()">
+        <div class="logo-icon">
+          <i data-lucide="wind"></i>
+        </div>
+        <div class="logo-text">
+          <span class="brand-name">Aero<span class="highlight">Pulse</span></span>
+          <span class="brand-sub">SIH Hackathon Edition</span>
+        </div>
+      </div>
+
+      <!-- Search Section -->
+      <div class="search-wrapper">
+        <div class="search-input-group">
+          <i data-lucide="search" class="search-icon"></i>
+          <input type="text" id="citySearchInput" placeholder="Search city or pincode (e.g. Tokyo, 110001, London)..." autocomplete="off">
+          <button id="geoBtn" class="geo-btn" title="Detect Exact GPS Location">
+            <i data-lucide="locate-fixed"></i>
+            <span class="geo-text">Detect GPS</span>
+          </button>
+        </div>
+        <div id="searchResults" class="search-results-dropdown hidden"></div>
+      </div>
+
+      <!-- Header Actions & Status Badges -->
+      <div class="header-actions">
+        <button id="compareToggleBtn" class="btn btn-outline">
+          <i data-lucide="arrow-left-right"></i>
+          <span>Compare</span>
+        </button>
+
+        <div class="agent-badge-pill">
+          <span class="pulse-dot"></span>
+          <span>4-Agent Active</span>
+        </div>
+        
+        <!-- Auth Actions Container -->
+        <div id="authActions">
+          <div id="loggedOutNav" class="nav-auth-group">
+            <button id="openAuthModalBtn" class="btn btn-primary">
+              <i data-lucide="user"></i>
+              <span>Sign In / Auth</span>
+            </button>
+          </div>
+
+          <div id="loggedInNav" class="nav-auth-group hidden">
+            <div class="user-menu-wrapper">
+              <button id="userMenuBtn" class="user-avatar-btn">
+                <div class="avatar-circle"><span id="userInitial">U</span></div>
+                <span id="userEmailNav" class="user-email-text">user@example.com</span>
+                <i data-lucide="chevron-down" class="menu-arrow"></i>
+              </button>
+              <div id="userDropdown" class="user-dropdown-menu hidden">
+                <div class="dropdown-header">
+                  <span class="dropdown-title">Logged in as</span>
+                  <span id="userDropdownEmail" class="dropdown-email">user@example.com</span>
+                </div>
+                <div class="dropdown-divider"></div>
+                <button id="openSavedCitiesBtn" class="dropdown-item">
+                  <i data-lucide="bookmark"></i> Saved Cities (<span id="savedCountBadge">0</span>)
+                </button>
+                <button id="openSettingsBtn" class="dropdown-item">
+                  <i data-lucide="sliders"></i> Alert Settings
+                </button>
+                <div class="dropdown-divider"></div>
+                <button id="signOutBtn" class="dropdown-item danger">
+                  <i data-lucide="log-out"></i> Sign Out
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Live Marquee Ticker Bar -->
+  <div class="ticker-bar">
+    <div class="ticker-track" id="tickerTrack">
+      <span class="ticker-item"><i data-lucide="activity"></i> <strong>Live AQI Monitor:</strong> Real-time atmospheric metrics loaded via Open-Meteo & station sensors.</span>
+      <span class="ticker-item"><i data-lucide="bot"></i> <strong>Multi-Agent Core:</strong> Monitor -> Health Advisor -> Predictor -> Alert Orchestration active.</span>
+      <span class="ticker-item"><i data-lucide="zap"></i> <strong>n8n Automation:</strong> Connected to workflow webhook endpoint for threshold breach alerts.</span>
+      <span class="ticker-item"><i data-lucide="map-pin"></i> <strong>Exact Geolocation:</strong> Sub-locality, landmark, and pincode precise location engine active.</span>
+    </div>
+  </div>
+
+  <!-- Main Application Body -->
+  <main class="main-content">
+
+    <!-- EXACT LOCATION BANNER -->
+    <section class="exact-location-banner glass">
+      <div class="location-details-box">
+        <div class="location-gps-icon">
+          <i data-lucide="navigation"></i>
+        </div>
+        <div class="location-meta">
+          <h2>
+            <span id="currentLocality">Tokyo Central</span>
+            <span class="pincode-chip" id="currentPincode">ZIP 100-0001</span>
+          </h2>
+          <p class="sub-locality-text" id="currentSubLocality">Chiyoda Sub-district, Tokyo Province, Japan</p>
+          <div class="station-distance-tag" id="stationDistanceTag">
+            <i data-lucide="radio"></i> Nearest Official AQI Station: <strong>Tokyo Metro Observatory (1.1 km away)</strong>
+          </div>
+        </div>
+      </div>
+      <div class="location-action-buttons">
+        <button id="triggerGpsBtn" class="btn btn-primary">
+          <i data-lucide="locate"></i> Exact GPS Fix
+        </button>
+        <button id="openPincodeModalBtn" class="btn btn-outline">
+          <i data-lucide="map-pin"></i> Enter Pincode
+        </button>
+      </div>
+    </section>
+
+    <!-- SAVED CITIES DASHBOARD (For Logged-In Users) -->
+    <section id="savedCitiesSection" class="saved-cities-section glass-card hidden">
+      <div class="card-header flex-between">
+        <div>
+          <h2><i data-lucide="bookmark"></i> Saved Favorite Locations</h2>
+          <p class="sub-text">Real-time AQI monitoring for your saved locations</p>
+        </div>
+        <span class="unit-tag" id="alertThresholdTag">Alert Threshold: AQI > 100</span>
+      </div>
+      <div class="saved-cities-grid" id="savedCitiesGrid">
+        <!-- Dynamic Cards -->
+      </div>
+    </section>
+
+    <!-- SINGLE VIEW DASHBOARD -->
+    <div id="singleView" class="view-section active">
+
+      <!-- Hero Card & Gauge -->
+      <section class="hero-card glass-card">
+        <div class="location-header flex-between flex-wrap">
+          <div>
+            <h1 id="currentLocationName" class="gradient-text-blue">Tokyo, Japan</h1>
+            <p id="currentCoordinates" class="sub-text font-mono">Lat: 35.6762° N | Lon: 139.6503° E</p>
+          </div>
+          <div class="flex-between" style="gap:10px;">
+            <button id="toggleFavoriteBtn" class="fav-heart-btn btn btn-outline" title="Add Favorite">
+              <i data-lucide="heart"></i> Favorite
+            </button>
+            <button id="refreshBtn" class="btn btn-outline icon-btn" title="Refresh">
+              <i data-lucide="rotate-cw"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="hero-body">
+          <!-- Circular AQI Meter Gauge -->
+          <div class="aqi-gauge-wrapper">
+            <svg class="aqi-gauge-svg" viewBox="0 0 200 200">
+              <circle class="gauge-bg" cx="100" cy="100" r="82"></circle>
+              <circle class="gauge-progress" id="gaugeProgress" cx="100" cy="100" r="82"></circle>
+            </svg>
+            <div class="gauge-center-content">
+              <span class="aqi-label">US EPA AQI</span>
+              <span class="aqi-value" id="aqiValue">42</span>
+              <span class="aqi-status-pill" id="aqiStatusPill">GOOD</span>
+            </div>
+          </div>
+
+          <!-- Overview & Indicators -->
+          <div class="hero-overview">
+            <div class="status-banner" id="statusBanner">
+              <div class="status-icon-box" id="statusIconBox">
+                <i data-lucide="smile"></i>
+              </div>
+              <div class="status-banner-text">
+                <h3 id="statusHeading">Air Quality is Satisfactory</h3>
+                <p id="statusDescription">Air pollution poses little or no risk to general health. Ideal conditions for outdoor activities and natural ventilation.</p>
+              </div>
+            </div>
+
+            <!-- Key Indicators Grid -->
+            <div class="key-indicators">
+              <div class="indicator-card">
+                <div class="ind-icon"><i data-lucide="cloud-fog"></i></div>
+                <div class="ind-details">
+                  <span class="ind-label">Main Pollutant</span>
+                  <span class="ind-value" id="mainPollutant">PM2.5</span>
+                </div>
+              </div>
+
+              <div class="indicator-card">
+                <div class="ind-icon"><i data-lucide="thermometer"></i></div>
+                <div class="ind-details">
+                  <span class="ind-label">Temperature</span>
+                  <span class="ind-value" id="tempValue">24°C</span>
+                </div>
+              </div>
+
+              <div class="indicator-card">
+                <div class="ind-icon"><i data-lucide="droplets"></i></div>
+                <div class="ind-details">
+                  <span class="ind-label">Humidity</span>
+                  <span class="ind-value" id="humidityValue">58%</span>
+                </div>
+              </div>
+
+              <div class="indicator-card">
+                <div class="ind-icon"><i data-lucide="wind"></i></div>
+                <div class="ind-details">
+                  <span class="ind-label">Wind Speed</span>
+                  <span class="ind-value" id="windValue">12 km/h</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AQI Scale Bar -->
+        <div class="aqi-scale-bar-wrapper">
+          <div class="aqi-scale-title">US EPA Standard AQI Spectrum:</div>
+          <div class="aqi-scale-bar">
+            <div class="scale-segment good">0 - 50</div>
+            <div class="scale-segment moderate">51 - 100</div>
+            <div class="scale-segment sensitive">101 - 150</div>
+            <div class="scale-segment unhealthy">151 - 200</div>
+            <div class="scale-segment very-unhealthy">201 - 300</div>
+            <div class="scale-segment hazardous">300+</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADVANCED MULTI-AGENT SYSTEM & SIH DEMO CONSOLE -->
+      <section class="agent-system-section">
+        <div class="agent-system-header">
+          <div class="agent-title-group">
+            <h2 class="gradient-text-multi">
+              <i data-lucide="cpu"></i> Autonomous Multi-Agent Orchestration System
+            </h2>
+            <p class="sub-text">4 Specialized AI Agents collaborating in real-time for continuous air quality intelligence</p>
+          </div>
+          <div class="flex-wrap" style="gap:10px;">
+            <button id="runAgentsBtn" class="btn btn-primary">
+              <i data-lucide="play-circle"></i> Run Multi-Agent Cycle
+            </button>
+            <button id="simulateBreachBtn" class="btn btn-outline" style="border-color: rgba(239,68,68,0.5); color: #f87171;">
+              <i data-lucide="alert-triangle"></i> Simulate Spike (>150)
+            </button>
+            <button id="testN8nBtn" class="btn btn-outline" style="border-color: rgba(168,85,247,0.5); color: #c084fc;">
+              <i data-lucide="workflow"></i> Trigger n8n Workflow
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 Agent Cards Grid -->
+        <div class="agents-grid">
+          <!-- Agent 1: Monitor Agent -->
+          <div class="agent-card monitor">
+            <div class="agent-card-header">
+              <div class="agent-icon"><i data-lucide="eye"></i></div>
+              <span class="agent-status-tag active" id="statusAgent1">ACTIVE</span>
+            </div>
+            <h3>Agent 1: Monitor Agent</h3>
+            <p class="agent-desc">Continuously fetches, validates, and tracks live PM2.5, PM10, O3, NO2 metrics & station delta.</p>
+            <div class="agent-output-box" id="outputAgent1">
+              [Agent 1]: Data Polled — AQI 42 (GOOD). Primary Pollutant: PM2.5 (9.2 µg/m³). Anomaly score: 0.02.
+            </div>
+          </div>
+
+          <!-- Agent 2: Health Advisor Agent -->
+          <div class="agent-card advisor">
+            <div class="agent-card-header">
+              <div class="agent-icon"><i data-lucide="heart-pulse"></i></div>
+              <span class="agent-status-tag active" id="statusAgent2">ACTIVE</span>
+            </div>
+            <h3>Agent 2: Health Advisor</h3>
+            <p class="agent-desc">Generates medical guidance based on AQI + User Persona & Age Group.</p>
+            
+            <div class="persona-selector-group">
+              <select id="userAgeSelect" class="persona-select">
+                <option value="Adult">Adult (18-64)</option>
+                <option value="Child">Child (<18)</option>
+                <option value="Senior">Senior (65+)</option>
+              </select>
+              <select id="userHealthSelect" class="persona-select">
+                <option value="Normal">Healthy / Normal</option>
+                <option value="Asthma">Asthma / Respiratory</option>
+                <option value="Heart">Cardiovascular</option>
+              </select>
+            </div>
+
+            <div class="agent-output-box" id="outputAgent2">
+              [Agent 2]: Advisory ready for Adult (Healthy). Safe for outdoor activities and jogging.
+            </div>
+          </div>
+
+          <!-- Agent 3: Predictor Agent -->
+          <div class="agent-card predictor">
+            <div class="agent-card-header">
+              <div class="agent-icon"><i data-lucide="trending-up"></i></div>
+              <span class="agent-status-tag active" id="statusAgent3">ACTIVE</span>
+            </div>
+            <h3>Agent 3: Predictor Agent</h3>
+            <p class="agent-desc">Analyzes 24h trend velocity and projects 24-48h AQI curve & peak hours.</p>
+            <div class="agent-output-box" id="outputAgent3">
+              [Agent 3]: 24h Trend stable (Slope: +0.4/hr). Forecast AQI next 24h: 38 - 55. Peak hour: 8:00 AM.
+            </div>
+          </div>
+
+          <!-- Agent 4: Alert Agent -->
+          <div class="agent-card alert">
+            <div class="agent-card-header">
+              <div class="agent-icon"><i data-lucide="bell"></i></div>
+              <span class="agent-status-tag active" id="statusAgent4">ACTIVE</span>
+            </div>
+            <h3>Agent 4: Alert & Automation</h3>
+            <p class="agent-desc">Evaluates threshold rules (AQI > 100) and executes n8n workflow triggers.</p>
+            <div class="agent-output-box" id="outputAgent4">
+              [Agent 4]: Threshold Check — AQI 42 <= 100. Status: SAFE. n8n standby ready.
+            </div>
+          </div>
+        </div>
+
+        <!-- Judges Demo Reasoning Console -->
+        <div class="agent-console-wrapper">
+          <div class="console-header">
+            <span class="console-title"><i data-lucide="terminal"></i> Multi-Agent Orchestrator Live Reasoning Log Stream (Judges Demo)</span>
+            <button id="clearLogsBtn" class="btn btn-ghost" style="padding: 4px 10px; font-size: 0.75rem;">Clear Console</button>
+          </div>
+          <div class="console-logs" id="agentLogsConsole">
+            <!-- Dynamic Real-Time Agent Logs Render Here -->
+          </div>
+        </div>
+      </section>
+
+      <!-- INTERACTIVE MAP & STATIONS SECTION -->
+      <section class="map-section glass-card">
+        <div class="card-header flex-between">
+          <div>
+            <h2><i data-lucide="map"></i> Exact GPS Location & Nearest AQI Monitoring Stations Map</h2>
+            <p class="sub-text">Interactive dark map displaying your precise pin location & official monitoring station coverage</p>
+          </div>
+          <span class="pincode-chip" id="mapPincodeDisplay">Station Coverage: High</span>
+        </div>
+        <div id="aqiMapView"></div>
+      </section>
+
+      <!-- POLLUTANTS BREAKDOWN & RECOMMENDATIONS GRID -->
+      <div class="dashboard-grid">
+        <!-- Pollutants Card -->
+        <section class="pollutants-section glass-card">
+          <div class="card-header">
+            <h2><i data-lucide="activity"></i> Pollutant Breakdown</h2>
+            <span class="sub-text">Concentration (µg/m³)</span>
+          </div>
+
+          <div class="pollutants-grid" id="pollutantsGrid">
+            <!-- Dynamic Render -->
+          </div>
+        </section>
+
+        <!-- Recommendations Card -->
+        <section class="recommendations-section glass-card">
+          <div class="card-header">
+            <h2><i data-lucide="heart"></i> Health & Lifestyle Guidance</h2>
+            <span class="agent-status-tag active" id="recBadge">Persona Guidance</span>
+          </div>
+
+          <div class="recommendations-list" id="recommendationsList">
+            <!-- Dynamic Advice Cards -->
+          </div>
+        </section>
+      </div>
+
+      <!-- TREND CHART SECTION -->
+      <section class="chart-section glass-card">
+        <div class="card-header flex-between flex-wrap">
+          <div>
+            <h2><i data-lucide="line-chart"></i> 24-Hour Trend & Agent Forecast Curve</h2>
+            <p class="sub-text">Hourly historical values + Predictor Agent 24h projection</p>
+          </div>
+          <div class="chart-controls flex-wrap" style="gap:6px;">
+            <button class="btn btn-outline active" data-range="24h">24 Hours</button>
+            <button class="btn btn-outline" data-range="7d">7 Days</button>
+          </div>
+        </div>
+        <div class="chart-container">
+          <canvas id="aqiTrendChart"></canvas>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- COMPARISON MODE VIEW -->
+    <div id="compareView" class="view-section hidden">
+      <div class="comparison-header glass-card">
+        <div class="flex-between flex-wrap">
+          <div>
+            <h2><i data-lucide="arrow-left-right"></i> Side-by-Side City AQI Comparison</h2>
+            <p class="sub-text">Compare atmospheric pollutants, AQI levels, and health status between two cities</p>
+          </div>
+          <button id="closeCompareBtn" class="btn btn-outline">
+            <i data-lucide="x"></i> Back to Dashboard
+          </button>
+        </div>
+      </div>
+
+      <div class="comparison-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:20px;">
+        <div class="compare-col glass-card" id="compareCol1">
+          <div class="compare-search-box">
+            <label>City 1:</label>
+            <input type="text" class="form-control" id="compareInput1" value="Tokyo">
+          </div>
+          <div class="compare-body" id="compareBody1"></div>
+        </div>
+
+        <div class="compare-col glass-card" id="compareCol2">
+          <div class="compare-search-box">
+            <label>City 2:</label>
+            <input type="text" class="form-control" id="compareInput2" value="New Delhi">
+          </div>
+          <div class="compare-body" id="compareBody2"></div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- PINCODE / MANUAL ADDRESS MODAL -->
+  <div id="pincodeModal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3><i data-lucide="map-pin"></i> Manual Pincode / Address Fallback</h3>
+        <button id="closePincodeModalBtn" class="close-modal-btn">&times;</button>
+      </div>
+      <div class="form-group">
+        <label>Enter Postal Code or Locality (India/Global):</label>
+        <input type="text" id="manualPincodeInput" class="form-control" placeholder="e.g. 110001, 400001, 560001 or Connaught Place">
+      </div>
+      <div class="flex-wrap" style="gap:8px; margin-bottom:16px;">
+        <span class="sub-text">Quick Indian Pincodes:</span>
+        <button class="btn btn-outline quick-pin-btn" data-pin="110001" data-city="New Delhi">110001 (Delhi)</button>
+        <button class="btn btn-outline quick-pin-btn" data-pin="400001" data-city="Mumbai">400001 (Mumbai)</button>
+        <button class="btn btn-outline quick-pin-btn" data-pin="560001" data-city="Bangalore">560001 (Bangalore)</button>
+      </div>
+      <button id="submitPincodeBtn" class="btn btn-primary full-width" style="width:100%;">
+        <i data-lucide="search"></i> Load AQI for Pincode
+      </button>
+    </div>
+  </div>
+
+  <!-- AUTHENTICATION MODAL -->
+  <div id="authModal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3><i data-lucide="shield-check"></i> AeroPulse Account</h3>
+        <button id="closeAuthModalBtn" class="close-modal-btn">&times;</button>
+      </div>
+      <form id="authForm">
+        <div id="authAlert" class="auth-alert hidden"></div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" id="authEmail" class="form-control" placeholder="your.email@example.com" required>
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="authPassword" class="form-control" placeholder="••••••••" required>
+        </div>
+        <button type="submit" id="authSubmitBtn" class="btn btn-primary" style="width:100%; margin-top:10px;">
+          <i data-lucide="log-in"></i> <span id="authSubmitText">Sign In</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- USER SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3><i data-lucide="sliders"></i> Alert Settings</h3>
+        <button id="closeSettingsModalBtn" class="close-modal-btn">&times;</button>
+      </div>
+      <div class="form-group">
+        <label>AQI Alert Threshold: <strong id="sliderValue">100 (Moderate)</strong></label>
+        <input type="range" id="alertThresholdSlider" min="50" max="250" step="5" value="100" style="width:100%;">
+      </div>
+      <button id="saveSettingsBtn" class="btn btn-primary" style="width:100%; margin-top:10px;">
+        <i data-lucide="save"></i> Save Preferences
+      </button>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer style="border-top:1px solid var(--border-color); padding: 24px; text-align: center; color: var(--text-muted); font-size:0.85rem;">
+    <p><strong>AeroPulse AQI Dashboard</strong> &copy; 2026 (SIH Hackathon Build)</p>
+    <p class="sub-text">Powered by Open-Meteo Air Quality API, Leaflet Maps, Supabase & n8n Workflow Automation.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
